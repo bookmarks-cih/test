@@ -1,0 +1,172 @@
+/*
+ * ui.js — Window manager & media viewer for NeoTerminal
+ * -----------------------------------------------------
+ * NOTE: This split is optional. The UI logic can stay inside index.html,
+ * but having it here keeps the architecture clean and modular.
+ *
+ * Responsibilities:
+ *   - Create draggable windows
+ *   - Display text files, images, audio, video
+ *   - Provide a simple window manager (focus, close, z-index)
+ *   - Integrate with FileSystem for file preview
+ */
+
+const UI = {
+
+    zIndexCounter: 10,
+    desktop: null,
+
+    init: () => {
+        UI.desktop = document.getElementById("desktop");
+    },
+
+    //---------------------------------------------------------
+    // Window creation
+    //---------------------------------------------------------
+    createWindow: (title, contentElement) => {
+        const win = document.createElement("div");
+        win.className = "window";
+        win.style.zIndex = UI.zIndexCounter++;
+
+        // Title bar
+        const bar = document.createElement("div");
+        bar.className = "window-bar";
+        bar.textContent = title;
+
+        // Close button
+        const close = document.createElement("button");
+        close.className = "window-close";
+        close.textContent = "×";
+        close.onclick = () => win.remove();
+        bar.appendChild(close);
+
+        // Content area
+        const content = document.createElement("div");
+        content.className = "window-content";
+        content.appendChild(contentElement);
+
+        win.appendChild(bar);
+        win.appendChild(content);
+
+        UI.desktop.appendChild(win);
+
+        UI.makeDraggable(win, bar);
+        UI.focusWindow(win);
+
+        return win;
+    },
+
+    //---------------------------------------------------------
+    // Window focus
+    //---------------------------------------------------------
+    focusWindow: (win) => {
+        win.style.zIndex = UI.zIndexCounter++;
+    },
+
+    //---------------------------------------------------------
+    // Draggable windows
+    //---------------------------------------------------------
+    makeDraggable: (win, bar) => {
+        let offsetX = 0;
+        let offsetY = 0;
+        let dragging = false;
+
+        bar.addEventListener("mousedown", (e) => {
+            dragging = true;
+            UI.focusWindow(win);
+            offsetX = e.clientX - win.offsetLeft;
+            offsetY = e.clientY - win.offsetTop;
+        });
+
+        document.addEventListener("mousemove", (e) => {
+            if (!dragging) return;
+            win.style.left = (e.clientX - offsetX) + "px";
+            win.style.top = (e.clientY - offsetY) + "px";
+        });
+
+        document.addEventListener("mouseup", () => {
+            dragging = false;
+        });
+    },
+
+    //---------------------------------------------------------
+    // File viewer (text, image, audio, video)
+    //---------------------------------------------------------
+    openFile: (path) => {
+        const entry = FileSystem._getEntry(path);
+
+        if (!entry) {
+            UI.showMessage("Error", "File not found.");
+            return;
+        }
+
+        if (entry.type === "dir") {
+            UI.showMessage("Error", "Cannot open a directory.");
+            return;
+        }
+
+        const ext = path.split(".").pop().toLowerCase();
+
+        if (["png", "jpg", "jpeg", "gif", "webp"].includes(ext)) {
+            UI.openImage(entry.content, path);
+        }
+        else if (["mp3", "wav", "ogg"].includes(ext)) {
+            UI.openAudio(entry.content, path);
+        }
+        else if (["mp4", "webm"].includes(ext)) {
+            UI.openVideo(entry.content, path);
+        }
+        else {
+            UI.openText(entry.content, path);
+        }
+    },
+
+    //---------------------------------------------------------
+    // Text viewer
+    //---------------------------------------------------------
+    openText: (text, title) => {
+        const pre = document.createElement("pre");
+        pre.textContent = text;
+        UI.createWindow(title, pre);
+    },
+
+    //---------------------------------------------------------
+    // Image viewer
+    //---------------------------------------------------------
+    openImage: (src, title) => {
+        const img = document.createElement("img");
+        img.src = src;
+        img.className = "viewer-image";
+        UI.createWindow(title, img);
+    },
+
+    //---------------------------------------------------------
+    // Audio player
+    //---------------------------------------------------------
+    openAudio: (src, title) => {
+        const audio = document.createElement("audio");
+        audio.controls = true;
+        audio.src = src;
+        UI.createWindow(title, audio);
+    },
+
+    //---------------------------------------------------------
+    // Video player
+    //---------------------------------------------------------
+    openVideo: (src, title) => {
+        const video = document.createElement("video");
+        video.controls = true;
+        video.src = src;
+        video.className = "viewer-video";
+        UI.createWindow(title, video);
+    },
+
+    //---------------------------------------------------------
+    // Simple message window
+    //---------------------------------------------------------
+    showMessage: (title, message) => {
+        const div = document.createElement("div");
+        div.textContent = message;
+        UI.createWindow(title, div);
+    }
+};

@@ -1,0 +1,96 @@
+/*
+ * utils.js — Utility helpers for NeoTerminal
+ * ------------------------------------------
+ * NOTE: This split is optional. These helpers can stay inside index.html,
+ * but having them here keeps the architecture clean and modular.
+ *
+ * Contains:
+ *   - path utilities
+ *   - string utilities
+ *   - DOM helpers
+ *   - type detection
+ */
+
+const Utils = {
+
+    //---------------------------------------------------------
+    // PATH UTILITIES
+    //---------------------------------------------------------
+
+    normalizePath: (path) => {
+        if (!path) return "/";
+        return path.replace(/\/+/g, "/").replace(/\/$/, "") || "/";
+    },
+
+    joinPath: (base, target) => {
+        if (target.startsWith("/")) return Utils.normalizePath(target);
+        if (base === "/") return Utils.normalizePath("/" + target);
+        return Utils.normalizePath(base + "/" + target);
+    },
+
+    splitPath: (path) => {
+        return Utils.normalizePath(path).split("/").filter(Boolean);
+    },
+
+
+    //---------------------------------------------------------
+    // STRING UTILITIES
+    //---------------------------------------------------------
+
+    escapeCSV: (str) => {
+        if (!str) return "";
+        return str.replace(/,/g, "\\,");
+    },
+
+    unescapeCSV: (str) => {
+        if (!str) return "";
+        return str.replace(/\\,/g, ",");
+    },
+
+    isEmpty: (str) => {
+        return !str || str.trim().length === 0;
+    },
+
+
+    //---------------------------------------------------------
+    // TYPE DETECTION
+    //---------------------------------------------------------
+
+    getFileExtension: (filename) => {
+        const parts = filename.split(".");
+        return parts.length > 1 ? parts.pop().toLowerCase() : "";
+    },
+
+    isImage: (ext) => ["png", "jpg", "jpeg", "gif", "webp"].includes(ext),
+    isAudio: (ext) => ["mp3", "wav", "ogg"].includes(ext),
+    isVideo: (ext) => ["mp4", "webm"].includes(ext),
+
+
+    //---------------------------------------------------------
+    // DOM HELPERS
+    //---------------------------------------------------------
+
+    createElement: (tag, className, text) => {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (text) el.textContent = text;
+        return el;
+    },
+
+    clearElement: (el) => {
+        while (el.firstChild) el.removeChild(el.firstChild);
+    },
+
+
+    //---------------------------------------------------------
+    // MISC
+    //---------------------------------------------------------
+
+    uuid: () => {
+        return "xxxx-xxxx".replace(/[x]/g, () =>
+            (Math.random() * 16 | 0).toString(16)
+        );
+    },
+
+    delay: (ms) => new Promise(resolve => setTimeout(resolve, ms))
+};

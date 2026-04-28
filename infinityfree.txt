@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NeoTerminal</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Silkscreen:wght@400;700&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --glass-bg: rgba(10, 12, 20, 0.72);
+    --glass-border: rgba(100, 220, 255, 0.13);
+    --glass-shadow: 0 8px 64px rgba(0,0,0,0.7), 0 0 0 1px rgba(100,220,255,0.07);
+    --accent: #4af0c4;
+    --accent2: #7b8cff;
+    --accent3: #ff6b9d;
+    --text: #c8e6ff;
+    --text-dim: #5a7a99;
+    --text-bright: #e8f8ff;
+    --prompt-user: #4af0c4;
+    --prompt-host: #7b8cff;
+    --prompt-path: #ffd166;
+    --err: #ff6b9d;
+    --warn: #ffd166;
+    --success: #4af0c4;
+    --win-h: 520px;
+    --win-w: 760px;
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: #060810;
+    overflow: hidden;
+    font-family: 'JetBrains Mono', 'Courier New', monospace;
+  }
+
+  /* Animated bg */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(ellipse 80% 60% at 20% 10%, rgba(74,240,196,0.06) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 80% at 80% 90%, rgba(123,140,255,0.07) 0%, transparent 60%),
+      radial-gradient(ellipse 100% 100% at 50% 50%, rgba(6,8,16,1) 0%, rgba(6,8,16,1) 100%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Scanlines */
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.07) 2px,
+      rgba(0,0,0,0.07) 4px
+    );
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* ─── Window ─────────────────────────────── */
+  #terminal-window {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: var(--win-w);
+    height: var(--win-h);
+    min-width: 360px; min-height: 260px;
+    background: var(--glass-bg);
+    backdrop-filter: blur(24px) saturate(1.4);
+    -webkit-backdrop-filter: blur(24px) saturate(1.4);
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    box-shadow: var(--glass-shadow);
+    display: flex; flex-direction: column;
+    z-index: 10;
+    transition: box-shadow 0.2s;
+    resize: both; overflow: hidden;
+  }
+  #terminal-window.focused {
+    box-shadow: var(--glass-shadow), 0 0 40px rgba(74,240,196,0.06);
+  }
+  #terminal-window.minimized {
+    height: 38px !important;
+    resize: none;
+    overflow: hidden;
+  }
+  #terminal-window.fullscreen {
+    top: 0 !important; left: 0 !important;
+    transform: none !important;
+    width: 100vw !important; height: 100vh !important;
+    border-radius: 0;
+    resize: none;
+  }
+
+  /* ─── Title Bar ──────────────────────────── */
+  #title-bar {
+    height: 38px;
+    background: rgba(255,255,255,0.03);
+    border-bottom: 1px solid var(--glass-border);
+    border-radius: 14px 14px 0 0;
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 14px;
+    cursor: grab;
+    user-select: none;
+    flex-shrink: 0;
+  }
+  #title-bar:active { cursor: grabbing; }
+
+  .win-btn {
+    width: 13px; height: 13px;
+    border-radius: 50%;
+    border: none; cursor: pointer;
+    position: relative;
+    transition: filter 0.15s;
+    flex-shrink: 0;
+  }
+  .win-btn:hover { filter: brightness(1.3); }
+  .win-btn::after {
+    content: ''; position: absolute; inset: 0;
+    border-radius: 50%;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  #btn-close { background: #ff5f57; }
+  #btn-close::after { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3 3l4 4M7 3l-4 4' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E") center/8px no-repeat; }
+  #btn-min { background: #febc2e; }
+  #btn-min::after { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5h6' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E") center/8px no-repeat; }
+  #btn-max { background: #28c840; }
+  #btn-max::after { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 2h6v6H2z' stroke='%23000' stroke-width='1.2' fill='none'/%3E%3C/svg%3E") center/8px no-repeat; }
+  #title-bar:hover .win-btn::after { opacity: 0.7; }
+
+  .title-text {
+    flex: 1; text-align: center;
+    font-family: 'Silkscreen', monospace;
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+    pointer-events: none;
+  }
+
+  /* ─── Output Area ────────────────────────── */
+  #output {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 18px 4px;
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--text);
+    scroll-behavior: smooth;
+  }
+  #output::-webkit-scrollbar { width: 4px; }
+  #output::-webkit-scrollbar-track { background: transparent; }
+  #output::-webkit-scrollbar-thumb { background: rgba(74,240,196,0.2); border-radius: 2px; }
+
+  .out-line { display: block; white-space: pre-wrap; word-break: break-all; }
+  .out-line.err { color: var(--err); }
+  .out-line.success { color: var(--success); }
+  .out-line.warn { color: var(--warn); }
+  .out-line.dim { color: var(--text-dim); }
+  .out-line.bright { color: var(--text-bright); }
+  .out-line.cmd-echo { color: var(--accent2); opacity: 0.8; }
+
+  /* directory listing */
+  .ls-grid { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 2px 0; }
+  .ls-dir { color: var(--accent2); font-weight: 500; }
+  .ls-dir::after { content: '/'; opacity: 0.5; }
+  .ls-file { color: var(--text); }
+  .ls-exec { color: var(--accent); }
+
+  /* neofetch */
+  .neofetch-wrap { display: flex; gap: 18px; align-items: flex-start; padding: 4px 0; }
+  .neofetch-art { color: var(--accent); white-space: pre; line-height: 1.3; font-size: 11px; }
+  .neofetch-info { color: var(--text); font-size: 12px; line-height: 1.8; }
+  .neofetch-key { color: var(--accent2); font-weight: 700; }
+  .color-strip { display: flex; margin-top: 6px; }
+  .color-strip span { width: 16px; height: 16px; border-radius: 3px; display: inline-block; margin-right: 3px; }
+
+  /* ─── Input Row ──────────────────────────── */
+  #input-row {
+    display: flex; align-items: center;
+    padding: 8px 18px 12px;
+    border-top: 1px solid var(--glass-border);
+    gap: 0;
+    flex-shrink: 0;
+  }
+  .prompt-seg { font-size: 13px; white-space: nowrap; }
+  .ps-user { color: var(--prompt-user); font-weight: 700; }
+  .ps-at { color: var(--text-dim); }
+  .ps-host { color: var(--prompt-host); font-weight: 700; }
+  .ps-colon { color: var(--text-dim); }
+  .ps-path { color: var(--prompt-path); font-weight: 500; }
+  .ps-dollar { color: var(--text-dim); margin-right: 8px; }
+
+  #input {
+    flex: 1;
+    background: transparent;
+    border: none; outline: none;
+    color: var(--text-bright);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    caret-color: var(--accent);
+  }
+
+  /* blinking cursor via caret-color animation */
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+  #input { animation: none; }
+
+  /* ─── Resize handle ──────────────────────── */
+  #terminal-window::after {
+    content: '⠿';
+    position: absolute; bottom: 4px; right: 6px;
+    color: var(--text-dim); font-size: 10px;
+    pointer-events: none; opacity: 0.4;
+  }
+</style>
+</head>
+<body>
+
+<div id="terminal-window" class="focused">
+  <div id="title-bar">
+    <button class="win-btn" id="btn-close" title="Close"></button>
+    <button class="win-btn" id="btn-min"   title="Minimize"></button>
+    <button class="win-btn" id="btn-max"   title="Fullscreen"></button>
+    <span class="title-text" id="title-text">NeoTerminal — bash</span>
+  </div>
+
+  <div id="output"></div>
+
+  <div id="input-row">
+    <span class="prompt-seg ps-user"  id="ps-user">guest</span>
+    <span class="prompt-seg ps-at">@</span>
+    <span class="prompt-seg ps-host">web</span>
+    <span class="prompt-seg ps-colon">:</span>
+    <span class="prompt-seg ps-path"  id="ps-path">/</span>
+    <span class="prompt-seg ps-dollar">$</span>
+    <input id="input" type="text" autocomplete="off" autocorrect="off" spellcheck="false" autofocus />
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════
+   CONFIG — edit these for your deployment
+═══════════════════════════════════════════════════ */
+const CONFIG = {
+  // Your CSV backend URL (see backend/server.py)
+  // For local testing use http://localhost:8000
+  // For production: https://your-backend.glitch.me  or Railway/Render URL
+  BACKEND: 'http://localhost:8000',
+
+  // Your Neocities site root URL (no trailing slash)
+  SITE_ROOT: 'https://yoursite.neocities.org',
+
+  // Username shown in prompt
+  USER: 'guest',
+
+  // Hostname shown in prompt
+  HOST: 'web',
+};
+
+/* ═══════════════════════════════════════════════════
+   STATE MANAGER
+═══════════════════════════════════════════════════ */
+const State = {
+  cwd: '/',        // current working directory path string
+  history: [],     // command history
+  histIdx: -1,     // history cursor
+  fs: [],          // cached CSV filesystem rows [{path,type,content}]
+  fsLoaded: false,
+
+  normPath(p) {
+    // Resolve absolute or relative path to canonical /a/b/c form
+    if (!p.startsWith('/')) {
+      p = this.cwd.replace(/\/$/, '') + '/' + p;
+    }
+    const parts = p.split('/').filter(Boolean);
+    const stack = [];
+    for (const part of parts) {
+      if (part === '..') stack.pop();
+      else if (part !== '.') stack.push(part);
+    }
+    return '/' + stack.join('/');
+  },
+
+  basename(p) {
+    const parts = p.replace(/\/$/, '').split('/').filter(Boolean);
+    return parts[parts.length - 1] || '/';
+  },
+
+  parent(p) {
+    const parts = p.replace(/\/$/, '').split('/').filter(Boolean);
+    parts.pop();
+    return '/' + parts.join('/');
+  }
+};
+
+/* ═══════════════════════════════════════════════════
+   FILESYSTEM CLIENT (CSV backend)
+═══════════════════════════════════════════════════ */
+const FS = {
+  async load() {
+    try {
+      const r = await fetch(`${CONFIG.BACKEND}/fs`);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const text = await r.text();
+      State.fs = FS.parseCSV(text);
+      State.fsLoaded = true;
+    } catch (e) {
+      State.fs = FS.defaultFS();
+      State.fsLoaded = true;
+      Term.writeLine('⚠ Backend unreachable — using in-memory filesystem.', 'warn');
+      Term.writeLine('  Set CONFIG.BACKEND in index.html to your backend URL.', 'dim');
+    }
+  },
+
+  defaultFS() {
+    return [
+      { path: '/', type: 'dir', content: '' },
+      { path: '/docs', type: 'dir', content: '' },
+      { path: '/docs/readme.txt', type: 'file', content: 'Welcome to NeoTerminal!\n\nThis is a Unix-like terminal running in your browser.\nType `help` to see available commands.' },
+      { path: '/about.txt', type: 'file', content: 'NeoTerminal — a glassmorphic browser terminal.\nHosted on Neocities with a CSV backend.' },
+    ];
+  },
+
+  parseCSV(text) {
+    const lines = text.trim().split('\n');
+    if (lines.length < 2) return FS.defaultFS();
+    const rows = [];
+    for (let i = 1; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      // path,type,content — content may contain commas inside quotes
+      const m = line.match(/^("(?:[^"]|"")*"|[^,]*),("(?:[^"]|"")*"|[^,]*),("(?:[^"]|"")*"|.*)$/);
+      if (!m) continue;
+      const uq = s => s.startsWith('"') ? s.slice(1,-1).replace(/""/g,'"') : s;
+      rows.push({ path: uq(m[1]), type: uq(m[2]), content: uq(m[3]) });
+    }
+    return rows.length ? rows : FS.defaultFS();
+  },
+
+  toCSV(rows) {
+    const q = s => (s.includes(',') || s.includes('"') || s.includes('\n'))
+      ? '"' + s.replace(/"/g,'""') + '"'
+      : s;
+    return 'path,type,content\n' + rows.map(r => `${q(r.path)},${q(r.type)},${q(r.content)}`).join('\n');
+  },
+
+  async save() {
+    if (!State.fsLoaded) return;
+    try {
+      await fetch(`${CONFIG.BACKEND}/fs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: FS.toCSV(State.fs),
+      });
+    } catch (_) {
+      // silently fail when backend absent
+    }
+  },
+
+  exists(path) { return State.fs.some(r => r.path === path); },
+  isDir(path) { return State.fs.some(r => r.path === path && r.type === 'dir'); },
+  isFile(path) { return State.fs.some(r => r.path === path && r.type === 'file'); },
+  getFile(path) { return State.fs.find(r => r.path === path && r.type === 'file') || null; },
+
+  listDir(dirPath) {
+    const prefix = dirPath === '/' ? '/' : dirPath + '/';
+    return State.fs.filter(r => {
+      if (r.path === dirPath) return false;
+      if (!r.path.startsWith(prefix)) return false;
+      // only direct children
+      const rest = r.path.slice(prefix.length);
+      return !rest.includes('/');
+    });
+  },
+
+  mkdir(path) {
+    if (FS.exists(path)) return 'mkdir: cannot create directory: File exists';
+    State.fs.push({ path, type: 'dir', content: '' });
+    FS.save();
+    return null;
+  },
+
+  rm(path, recursive = false) {
+    if (!FS.exists(path)) return `rm: ${path}: No such file or directory`;
+    if (FS.isDir(path)) {
+      const children = State.fs.filter(r => r.path !== path && r.path.startsWith(path + '/'));
+      if (children.length && !recursive) return `rm: ${path}: is a directory (use rm -r)`;
+      State.fs = State.fs.filter(r => r.path !== path && !r.path.startsWith(path + '/'));
+    } else {
+      State.fs = State.fs.filter(r => r.path !== path);
+    }
+    FS.save();
+    return null;
+  },
+
+  mv(src, dest) {
+    if (!FS.exists(src)) return `mv: ${src}: No such file or directory`;
+    if (FS.isDir(dest) && !FS.isFile(dest)) dest = dest.replace(/\/$/, '') + '/' + State.basename(src);
+    State.fs = State.fs.map(r => {
+      if (r.path === src) return { ...r, path: dest };
+      if (r.path.startsWith(src + '/')) return { ...r, path: dest + r.path.slice(src.length) };
+      return r;
+    });
+    FS.save();
+    return null;
+  },
+
+  cp(src, dest) {
+    if (!FS.exists(src)) return `cp: ${src}: No such file or directory`;
+    const srcRows = State.fs.filter(r => r.path === src || r.path.startsWith(src + '/'));
+    const newRows = srcRows.map(r => ({ ...r, path: dest + r.path.slice(src.length) }));
+    State.fs.push(...newRows);
+    FS.save();
+    return null;
+  },
+
+  writeFile(path, content) {
+    const existing = State.fs.find(r => r.path === path);
+    if (existing) existing.content = content;
+    else State.fs.push({ path, type: 'file', content });
+    FS.save();
+  },
+};
+
+/* ═══════════════════════════════════════════════════
+   DIRECTORY SCRAPER (Neocities HTML listing)
+═══════════════════════════════════════════════════ */
+const Scraper = {
+  async scrapeDirLinks(urlPath) {
+    try {
+      const url = CONFIG.SITE_ROOT + urlPath;
+      const r = await fetch(url, { mode: 'cors' });
+      if (!r.ok) return null;
+      const html = await r.text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const links = [...doc.querySelectorAll('a[href]')]
+        .map(a => a.getAttribute('href'))
+        .filter(h => h && !h.startsWith('http') && !h.startsWith('#') && !h.startsWith('mailto'))
+        .map(h => h.replace(/\/$/, ''));
+      return links.filter(Boolean);
+    } catch (_) { return null; }
+  }
+};
+
+/* ═══════════════════════════════════════════════════
+   TERMINAL RENDERER
+═══════════════════════════════════════════════════ */
+const Term = {
+  out: null,
+
+  init() {
+    this.out = document.getElementById('output');
+  },
+
+  writeLine(text = '', cls = '') {
+    const el = document.createElement('span');
+    el.className = 'out-line' + (cls ? ' ' + cls : '');
+    el.textContent = text;
+    this.out.appendChild(el);
+    this.out.appendChild(document.createTextNode('\n'));
+    this.scrollBottom();
+  },
+
+  writeHTML(html) {
+    const el = document.createElement('div');
+    el.innerHTML = html;
+    this.out.appendChild(el);
+    this.scrollBottom();
+  },
+
+  writePromptEcho(text) {
+    const seg = (t, cls) => `<span class="prompt-seg ${cls}">${esc(t)}</span>`;
+    const p = State.cwd;
+    this.writeHTML(
+      `<span class="out-line cmd-echo">` +
+      seg(CONFIG.USER,'ps-user') + seg('@','ps-at') + seg(CONFIG.HOST,'ps-host') +
+      seg(':','ps-colon') + seg(p,'ps-path') + seg('$ ','ps-dollar') +
+      `<span style="color:var(--text-bright)">${esc(text)}</span></span>`
+    );
+  },
+
+  scrollBottom() {
+    this.out.scrollTop = this.out.scrollHeight;
+  },
+
+  clear() {
+    this.out.innerHTML = '';
+  },
+
+  updatePrompt() {
+    document.getElementById('ps-user').textContent = CONFIG.USER;
+    document.getElementById('ps-path').textContent = State.cwd;
+    document.getElementById('title-text').textContent =
+      `NeoTerminal — ${CONFIG.USER}@${CONFIG.HOST}:${State.cwd}`;
+  }
+};
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+/* ═══════════════════════════════════════════════════
+   COMMAND PARSER & EXECUTOR
+═══════════════════════════════════════════════════ */
+const CMD = {
+  async exec(raw) {
+    const line = raw.trim();
+    if (!line) return;
+
+    Term.writePromptEcho(line);
+    State.history.unshift(line);
+    State.histIdx = -1;
+
+    // Handle echo "text" > file redirect
+    const redirectMatch = line.match(/^echo\s+(.*?)\s*>\s*(.+)$/);
+    if (redirectMatch) {
+      await CMD.echoRedirect(redirectMatch[1], redirectMatch[2].trim());
+      return;
+    }
+
+    const parts = CMD.tokenize(line);
+    const cmd = parts[0].toLowerCase();
+    const args = parts.slice(1);
+
+    const handlers = {
+      pwd, ls, cd, whoami, clear, help, mkdir, rm, mv, cp, cat, head, tail, echo, neofetch,
+      date: cmdDate, hostname: cmdHostname, uname: cmdUname, history: cmdHistory,
+    };
+
+    if (handlers[cmd]) {
+      await handlers[cmd](args);
+    } else {
+      Term.writeLine(`${cmd}: command not found. Type 'help' for a list.`, 'err');
+    }
+  },
+
+  tokenize(line) {
+    const tokens = [];
+    let cur = '', inQ = false, qChar = '';
+    for (const ch of line) {
+      if (inQ) {
+        if (ch === qChar) inQ = false;
+        else cur += ch;
+      } else if (ch === '"' || ch === "'") {
+        inQ = true; qChar = ch;
+      } else if (ch === ' ') {
+        if (cur) { tokens.push(cur); cur = ''; }
+      } else { cur += ch; }
+    }
+    if (cur) tokens.push(cur);
+    return tokens.length ? tokens : [''];
+  },
+
+  async echoRedirect(content, filePath) {
+    const absPath = State.normPath(filePath);
+    const text = content.replace(/^["']|["']$/g, '');
+    // ensure parent dir exists
+    const par = State.parent(absPath);
+    if (!FS.isDir(par)) { Term.writeLine(`bash: ${par}: No such directory`, 'err'); return; }
+    FS.writeFile(absPath, text);
+    Term.writeLine(`Written to ${absPath}`, 'success');
+  }
+};
+
+/* ═══════════════════════════════════════════════════
+   COMMAND IMPLEMENTATIONS
+═══════════════════════════════════════════════════ */
+async function pwd(_) {
+  Term.writeLine(State.cwd);
+}
+
+async function ls(args) {
+  const target = args[0] ? State.normPath(args[0]) : State.cwd;
+
+  // Try Neocities scrape first
+  const scraped = await Scraper.scrapeDirLinks(target === '/' ? '/' : target + '/');
+  let items;
+
+  if (scraped && scraped.length) {
+    items = scraped.map(h => {
+      const name = h.split('/').pop();
+      const isDir = !name.includes('.');
+      return { name, isDir };
+    });
+  } else {
+    // Fallback to CSV FS
+    if (!FS.isDir(target)) { Term.writeLine(`ls: ${target}: No such directory`, 'err'); return; }
+    const children = FS.listDir(target);
+    items = children.map(r => ({
+      name: State.basename(r.path),
+      isDir: r.type === 'dir'
+    }));
+  }
+
+  if (!items.length) { Term.writeLine('(empty directory)', 'dim'); return; }
+
+  items.sort((a,b) => (b.isDir - a.isDir) || a.name.localeCompare(b.name));
+
+  const grid = document.createElement('div');
+  grid.className = 'ls-grid';
+  items.forEach(({ name, isDir }) => {
+    const span = document.createElement('span');
+    span.className = isDir ? 'ls-dir' : 'ls-file';
+    span.textContent = name;
+    grid.appendChild(span);
+  });
+  Term.out.appendChild(grid);
+  Term.out.appendChild(document.createTextNode('\n'));
+  Term.scrollBottom();
+}
+
+async function cd(args) {
+  let target = args[0] || '/';
+  if (target === '~') target = '/';
+  const absPath = State.normPath(target);
+
+  // Verify in CSV FS; if not there treat as valid (Neocities dir)
+  if (!FS.isDir(absPath) && FS.exists(absPath)) {
+    Term.writeLine(`cd: ${absPath}: Not a directory`, 'err'); return;
+  }
+
+  State.cwd = absPath;
+  Term.updatePrompt();
+
+  // If on Neocities, navigate the URL
+  if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+    const newUrl = absPath === '/' ? '/' : absPath + '/';
+    window.history.pushState({}, '', newUrl);
+  }
+}
+
+async function whoami(_) { Term.writeLine(CONFIG.USER); }
+
+async function clear(_) { Term.clear(); }
+
+async function help(_) {
+  const cmds = [
+    ['pwd',           'Print working directory'],
+    ['ls [dir]',      'List directory contents'],
+    ['cd <dir>',      'Change directory (updates URL on Neocities)'],
+    ['cat <file>',    'Print file contents'],
+    ['mkdir <dir>',   'Create directory'],
+    ['rm [-r] <path>','Remove file or directory'],
+    ['mv <src> <dst>','Move / rename'],
+    ['cp <src> <dst>','Copy'],
+    ['echo "t">file', 'Write text to file'],
+    ['head <file>',   'First 10 lines'],
+    ['tail <file>',   'Last 10 lines'],
+    ['echo <text>',   'Print text'],
+    ['whoami',        'Current user'],
+    ['date',          'Current date/time'],
+    ['uname',         'System info'],
+    ['history',       'Command history'],
+    ['neofetch',      'System info + ASCII art'],
+    ['clear',         'Clear terminal'],
+    ['help',          'This message'],
+  ];
+
+  Term.writeLine('Available commands:', 'bright');
+  Term.writeLine('');
+  cmds.forEach(([c, d]) => {
+    const line = `  ${c.padEnd(22)} ${d}`;
+    Term.writeLine(line, 'dim');
+  });
+  Term.writeLine('');
+}
+
+async function mkdir(args) {
+  if (!args[0]) { Term.writeLine('mkdir: missing operand', 'err'); return; }
+  const path = State.normPath(args[0]);
+  const par = State.parent(path);
+  if (!FS.isDir(par)) { Term.writeLine(`mkdir: cannot create directory '${path}': No such file or directory`, 'err'); return; }
+  const err = FS.mkdir(path);
+  if (err) Term.writeLine(err, 'err');
+  else Term.writeLine(`Directory created: ${path}`, 'success');
+}
+
+async function rm(args) {
+  const recursive = args.includes('-r') || args.includes('-rf');
+  const paths = args.filter(a => !a.startsWith('-'));
+  if (!paths[0]) { Term.writeLine('rm: missing operand', 'err'); return; }
+  const path = State.normPath(paths[0]);
+  const err = FS.rm(path, recursive);
+  if (err) Term.writeLine(err, 'err');
+  else Term.writeLine(`Removed: ${path}`, 'success');
+}
+
+async function mv(args) {
+  if (args.length < 2) { Term.writeLine('mv: missing operand', 'err'); return; }
+  const src = State.normPath(args[0]);
+  const dest = State.normPath(args[1]);
+  const err = FS.mv(src, dest);
+  if (err) Term.writeLine(err, 'err');
+  else Term.writeLine(`Moved: ${src} → ${dest}`, 'success');
+}
+
+async function cp(args) {
+  if (args.length < 2) { Term.writeLine('cp: missing operand', 'err'); return; }
+  const src = State.normPath(args[0]);
+  const dest = State.normPath(args[1]);
+  const err = FS.cp(src, dest);
+  if (err) Term.writeLine(err, 'err');
+  else Term.writeLine(`Copied: ${src} → ${dest}`, 'success');
+}
+
+async function cat(args) {
+  if (!args[0]) { Term.writeLine('cat: missing operand', 'err'); return; }
+  const path = State.normPath(args[0]);
+  const f = FS.getFile(path);
+  if (!f) { Term.writeLine(`cat: ${path}: No such file or directory`, 'err'); return; }
+  f.content.split('\n').forEach(l => Term.writeLine(l));
+}
+
+async function head(args) {
+  if (!args[0]) { Term.writeLine('head: missing operand', 'err'); return; }
+  const n = args[1] ? parseInt(args[1]) : 10;
+  const path = State.normPath(args[0]);
+  const f = FS.getFile(path);
+  if (!f) { Term.writeLine(`head: ${path}: No such file or directory`, 'err'); return; }
+  f.content.split('\n').slice(0, n).forEach(l => Term.writeLine(l));
+}
+
+async function tail(args) {
+  if (!args[0]) { Term.writeLine('tail: missing operand', 'err'); return; }
+  const n = args[1] ? parseInt(args[1]) : 10;
+  const path = State.normPath(args[0]);
+  const f = FS.getFile(path);
+  if (!f) { Term.writeLine(`tail: ${path}: No such file or directory`, 'err'); return; }
+  const lines = f.content.split('\n');
+  lines.slice(-n).forEach(l => Term.writeLine(l));
+}
+
+async function echo(args) {
+  Term.writeLine(args.join(' '));
+}
+
+async function cmdDate(_) { Term.writeLine(new Date().toString()); }
+async function cmdHostname(_) { Term.writeLine(CONFIG.HOST + '.neocities.org'); }
+async function cmdUname(args) {
+  const s = args.includes('-a')
+    ? `NeoOS ${CONFIG.HOST} 1.0.0 #1 SMP browser/JS ${navigator.platform}`
+    : 'NeoOS';
+  Term.writeLine(s);
+}
+async function cmdHistory(_) {
+  State.history.slice(0,50).forEach((h,i) => Term.writeLine(`  ${String(i+1).padStart(3)}  ${h}`, 'dim'));
+}
+
+async function neofetch(_) {
+  const art = `
+  ╔═══════════════╗
+  ║  ░░░▓▓▓░░░   ║
+  ║ ░░▓██████▓░░  ║
+  ║ ░▓████████▓░  ║
+  ║  ░░▓▓████░░  ║
+  ║    ░░████░   ║
+  ║   ░░██████░  ║
+  ╚═══════════════╝`.trim();
+
+  const ua = navigator.userAgent;
+  const browser = ua.includes('Firefox') ? 'Firefox' : ua.includes('Chrome') ? 'Chrome' : ua.includes('Safari') ? 'Safari' : 'Unknown';
+  const os = navigator.platform || 'Unknown';
+  const mem = (navigator.deviceMemory ? navigator.deviceMemory + ' GB' : 'Unknown');
+  const cores = navigator.hardwareConcurrency || '?';
+  const res = `${screen.width}x${screen.height}`;
+
+  const info = [
+    ['OS',       'NeoOS 1.0.0 (Neocities Edition)'],
+    ['Host',     CONFIG.HOST + '.neocities.org'],
+    ['User',     CONFIG.USER],
+    ['Shell',    'NeoShell 1.0'],
+    ['Browser',  browser],
+    ['Platform', os],
+    ['CPU Cores',String(cores)],
+    ['Memory',   mem],
+    ['Resolution', res],
+    ['Terminal', 'NeoTerminal'],
+  ];
+
+  const infoHTML = info.map(([k,v]) =>
+    `<span class="neofetch-key">${esc(k)}</span>: <span style="color:var(--text)">${esc(v)}</span>`
+  ).join('<br>');
+
+  const colors = ['#ff5f57','#febc2e','#28c840','#4af0c4','#7b8cff','#ff6b9d','#fff','#333'];
+  const strip = colors.map(c => `<span style="background:${c}"></span>`).join('');
+
+  Term.writeHTML(`
+    <div class="neofetch-wrap">
+      <pre class="neofetch-art">${esc(art)}</pre>
+      <div class="neofetch-info">
+        <span style="color:var(--accent);font-weight:700">${esc(CONFIG.USER)}@${esc(CONFIG.HOST)}</span><br>
+        <span style="color:var(--text-dim)">─────────────────────</span><br>
+        ${infoHTML}
+        <div class="color-strip">${strip}</div>
+      </div>
+    </div>
+  `);
+}
+
+/* ═══════════════════════════════════════════════════
+   WINDOW MANAGER (drag, minimize, fullscreen, close)
+═══════════════════════════════════════════════════ */
+const WinMgr = {
+  win: null,
+  dragging: false,
+  ox: 0, oy: 0, wx: 0, wy: 0,
+
+  init() {
+    this.win = document.getElementById('terminal-window');
+    const bar = document.getElementById('title-bar');
+
+    // Drag
+    bar.addEventListener('mousedown', e => {
+      if (e.target.classList.contains('win-btn')) return;
+      if (this.win.classList.contains('fullscreen')) return;
+      this.dragging = true;
+      const rect = this.win.getBoundingClientRect();
+      this.ox = e.clientX - rect.left;
+      this.oy = e.clientY - rect.top;
+      this.win.style.transform = 'none';
+      this.win.style.top = rect.top + 'px';
+      this.win.style.left = rect.left + 'px';
+    });
+    document.addEventListener('mousemove', e => {
+      if (!this.dragging) return;
+      this.win.style.left = (e.clientX - this.ox) + 'px';
+      this.win.style.top  = (e.clientY - this.oy) + 'px';
+    });
+    document.addEventListener('mouseup', () => { this.dragging = false; });
+
+    // Buttons
+    document.getElementById('btn-close').addEventListener('click', () => {
+      this.win.style.display = 'none';
+    });
+    document.getElementById('btn-min').addEventListener('click', () => {
+      this.win.classList.toggle('minimized');
+    });
+    document.getElementById('btn-max').addEventListener('click', () => {
+      this.win.classList.toggle('fullscreen');
+    });
+
+    // Focus
+    this.win.addEventListener('mousedown', () => this.win.classList.add('focused'));
+  }
+};
+
+/* ═══════════════════════════════════════════════════
+   INPUT HANDLING
+═══════════════════════════════════════════════════ */
+function initInput() {
+  const inp = document.getElementById('input');
+
+  inp.addEventListener('keydown', async e => {
+    if (e.key === 'Enter') {
+      const val = inp.value;
+      inp.value = '';
+      await CMD.exec(val);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (State.histIdx < State.history.length - 1) {
+        State.histIdx++;
+        inp.value = State.history[State.histIdx];
+      }
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (State.histIdx > 0) {
+        State.histIdx--;
+        inp.value = State.history[State.histIdx];
+      } else {
+        State.histIdx = -1;
+        inp.value = '';
+      }
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      CMD.autocomplete(inp);
+    } else if (e.key === 'l' && e.ctrlKey) {
+      e.preventDefault();
+      Term.clear();
+    }
+  });
+
+  // Keep focus
+  document.addEventListener('click', () => inp.focus());
+  inp.focus();
+}
+
+CMD.autocomplete = function(inp) {
+  const val = inp.value;
+  const parts = val.split(' ');
+  if (parts.length < 2) return;
+  const partial = parts[parts.length - 1];
+  const dir = partial.includes('/') ? State.normPath(partial.replace(/[^/]+$/, '')) : State.cwd;
+  const children = FS.listDir(dir);
+  const prefix = partial.replace(/[^/]*$/, '');
+  const base = partial.replace(/.*\//, '');
+  const matches = children
+    .map(r => State.basename(r.path) + (r.type === 'dir' ? '/' : ''))
+    .filter(n => n.startsWith(base));
+  if (matches.length === 1) {
+    parts[parts.length - 1] = prefix + matches[0];
+    inp.value = parts.join(' ');
+  } else if (matches.length > 1) {
+    Term.writePromptEcho(val);
+    Term.writeLine(matches.join('  '), 'dim');
+  }
+};
+
+/* ═══════════════════════════════════════════════════
+   BOOT
+═══════════════════════════════════════════════════ */
+async function boot() {
+  Term.init();
+  WinMgr.init();
+  initInput();
+
+  // Detect current path from URL
+  const urlPath = window.location.pathname.replace(/\/index\.html$/, '') || '/';
+  State.cwd = urlPath || '/';
+  Term.updatePrompt();
+
+  // Boot messages
+  Term.writeLine('');
+  Term.writeLine('  ███╗   ██╗███████╗ ██████╗ ████████╗███████╗██████╗ ███╗   ███╗', 'accent');
+  Term.writeLine('  ████╗  ██║██╔════╝██╔═══██╗╚══██╔══╝██╔════╝██╔══██╗████╗ ████║', 'accent');
+  Term.writeLine('  ██╔██╗ ██║█████╗  ██║   ██║   ██║   █████╗  ██████╔╝██╔████╔██║', 'accent');
+  Term.writeLine('  ██║╚██╗██║██╔══╝  ██║   ██║   ██║   ██╔══╝  ██╔══██╗██║╚██╔╝██║', 'accent');
+  Term.writeLine('  ██║ ╚████║███████╗╚██████╔╝   ██║   ███████╗██║  ██║██║ ╚═╝ ██║', 'accent');
+  Term.writeLine('  ╚═╝  ╚═══╝╚══════╝ ╚═════╝    ╚═╝   ╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝', 'accent');
+  Term.writeLine('');
+  Term.writeLine('  NeoTerminal v1.0  —  Glassmorphic Unix Shell for Neocities', 'bright');
+  Term.writeLine(`  Logged in as ${CONFIG.USER}@${CONFIG.HOST}  •  ${new Date().toDateString()}`, 'dim');
+  Term.writeLine('  Type `help` to see available commands.', 'dim');
+  Term.writeLine('');
+
+  // Load filesystem
+  await FS.load();
+}
+
+// Start
+window.addEventListener('DOMContentLoaded', boot);
+</script>
+</body>
+</html>

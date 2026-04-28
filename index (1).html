@@ -1,0 +1,157 @@
+/*
+ * terminal.js — Core terminal logic for NeoTerminal
+ * -------------------------------------------------
+ * Handles:
+ *   - input parsing
+ *   - command execution
+ *   - filesystem interaction
+ *   - backend sync (read/write)
+ *   - history
+ *   - output rendering
+ *
+ * This file is intentionally self-contained.
+ */
+
+const Terminal = {
+
+    element: null,          // DOM element for terminal output
+    inputElement: null,     // DOM element for user input
+    cwd: "/",               // current working directory
+    history: [],
+    historyIndex: -1,
+    ready: false,
+
+
+    //---------------------------------------------------------
+    // Initialization
+    //---------------------------------------------------------
+    init: async () => {
+        Terminal.element = document.getElementById("terminal-output");
+        Terminal.inputElement = document.getElementById("terminal-input");
+
+        Terminal.print("Loading filesystem…");
+
+        // Load filesystem from backend
+        const csv = await Backend.read();
+        FileSystem.loadFromCSV(csv);
+
+        Terminal.print("Filesystem loaded.");
+        Terminal.ready = true;
+
+        Terminal.prompt();
+
+        // Input handler
+        Terminal.inputElement.addEventListener("keydown", Terminal.handleKey);
+    },
+
+
+    //---------------------------------------------------------
+    // Terminal output
+    //---------------------------------------------------------
+    print: (text = "") => {
+        const line = document.createElement("div");
+        line.textContent = text;
+        Terminal.element.appendChild(line);
+        Terminal.element.scrollTop = Terminal.element.scrollHeight;
+    },
+
+    prompt: () => {
+        Terminal.print(`neo:${Terminal.cwd}$ `);
+    },
+
+
+    //---------------------------------------------------------
+    // Input handling
+    //---------------------------------------------------------
+    handleKey: async (e) => {
+        if (e.key === "Enter") {
+            const input = Terminal.inputElement.value.trim();
+            Terminal.inputElement.value = "";
+
+            Terminal.print(input);
+            Terminal.history.push(input);
+            Terminal.historyIndex = Terminal.history.length;
+
+            await Terminal.execute(input);
+            Terminal.prompt();
+        }
+
+        if (e.key === "ArrowUp") {
+            if (Terminal.historyIndex > 0) {
+                Terminal.historyIndex--;
+                Terminal.inputElement.value = Terminal.history[Terminal.historyIndex];
+            }
+        }
+
+        if (e.key === "ArrowDown") {
+            if (Terminal.historyIndex < Terminal.history.length - 1) {
+                Terminal.historyIndex++;
+                Terminal.inputElement.value = Terminal.history[Terminal.historyIndex];
+            } else {
+                Terminal.inputElement.value = "";
+            }
+        }
+    },
+
+
+    //---------------------------------------------------------
+    // Command execution
+    //---------------------------------------------------------
+    execute: async (input) => {
+        if (!input) return;
+
+        const [cmd, ...args] = input.split(" ");
+
+        switch (cmd) {
+
+            case "ls":
+                Terminal.print(FileSystem.ls(Terminal.cwd).join("  "));
+                break;
+
+            case "cd":
+                Terminal.cwd = FileSystem.cd(Terminal.cwd, args[0]);
+                break;
+
+            case "cat":
+                Terminal.print(FileSystem.cat(Terminal.cwd, args[0]));
+                break;
+
+            case "mkdir":
+                FileSystem.mkdir(Terminal.cwd, args[0]);
+                await Terminal.sync();
+                break;
+
+            case "rm":
+                FileSystem.rm(Terminal.cwd, args[0]);
+                await Terminal.sync();
+                break;
+
+            case "touch":
+                FileSystem.touch(Terminal.cwd, args[0]);
+                await Terminal.sync();
+                break;
+
+            case "write":
+                FileSystem.write(Terminal.cwd, args[0], args.slice(1).join(" "));
+                await Terminal.sync();
+                break;
+
+            case "help":
+                Terminal.print("Available commands:");
+                Terminal.print("ls, cd, cat, mkdir, rm, touch, write, help");
+                break;
+
+            default:
+                Terminal.print(`Unknown command: ${cmd}`);
+        }
+    },
+
+
+    //---------------------------------------------------------
+    // Sync filesystem to backend
+    //---------------------------------------------------------
+    sync: async () => {
+        const csv = FileSystem.toCSV();
+        await Backend.write(csv);
+    }
+};
